@@ -2,7 +2,6 @@
 
 require_once __DIR__ . '/../app/auth.php';
 require_once __DIR__ . '/../app/csrf.php';
-require_once __DIR__ . '/../app/audit.php';
 require_once __DIR__ . '/../app/secret_service.php';
 
 start_secure_session();
@@ -19,7 +18,6 @@ if (!verify_csrf_token($_POST['csrf_token'] ?? null)) {
 
 $user = current_user();
 $secretId = max(0, (int) ($_POST['id'] ?? 0));
-
 $secret = find_secret_owner_by_id($secretId);
 
 if (!$secret) {
@@ -27,14 +25,11 @@ if (!$secret) {
     redirect('dashboard.php');
 }
 
-if ((int) $secret['owner_id'] !== (int) $user['id']) {
-    log_action((int) $user['id'], 'unauthorized_revoke', 'Tentativo su secret #' . $secretId);
+if ((string) $secret['owner_session_code'] !== (string) $user['session_code']) {
     flash('error', 'Solo il proprietario puo revocare il secret.');
     redirect('view_secret.php?id=' . $secretId);
 }
 
-revoke_secret_by_owner($secretId, (int) $user['id']);
-
-log_action((int) $user['id'], 'revoke', 'Secret #' . $secretId . ' revocato');
+revoke_secret_by_owner($secretId, (string) $user['session_code']);
 flash('success', 'Secret revocato. I destinatari non potranno piu scaricarlo.');
 redirect('view_secret.php?id=' . $secretId);

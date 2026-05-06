@@ -9,6 +9,9 @@ define('DB_CHARSET', getenv('DB_CHARSET') ?: 'utf8mb4');
 
 const APP_NAME = 'Secure Secret Sharing';
 const MAX_UPLOAD_SIZE = 10 * 1024 * 1024; // 10 MB
+const SESSION_CODE_LENGTH = 16;
+const SESSION_CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+define('APP_SECRET_KEY', getenv('APP_SECRET_KEY') ?: 'ITSOSDEMOPASS');
 
 define('BASE_PATH', dirname(__DIR__));
 define('STORAGE_PATH', BASE_PATH . DIRECTORY_SEPARATOR . 'storage');

@@ -60,123 +60,59 @@ function decrypt_content_aes_gcm($ciphertext, $key, $iv, $authTag, $aad = '')
     return $plaintext;
 }
 
-function generate_key_pair()
+function ensure_sodium_available()
 {
-    $resource = openssl_pkey_new([
-        'private_key_type' => OPENSSL_KEYTYPE_RSA,
-        'private_key_bits' => 2048,
-    ]);
-
-    if ($resource === false) {
-        throw new Exception('Impossibile generare la coppia di chiavi RSA.');
+    if (!function_exists('sodium_crypto_box_seed_keypair')) {
+        throw new Exception('Estensione Sodium non disponibile: impossibile usare PKI didattica.');
     }
+}
 
-    $privateKey = '';
-    if (!openssl_pkey_export($resource, $privateKey)) {
-        throw new Exception('Impossibile esportare la chiave privata RSA.');
-    }
+function argon2id_salt_from_app_secret()
+{
+    $raw = hash('sha256', (string) APP_SECRET_KEY, true);
+    return substr($raw, 0, SODIUM_CRYPTO_PWHASH_SALTBYTES);
+}
 
-    $details = openssl_pkey_get_details($resource);
-    if ($details === false || empty($details['key'])) {
-        throw new Exception('Impossibile esportare la chiave pubblica RSA.');
-    }
+function derive_keypair_from_crypto_secret($cryptoSecret)
+{
+    ensure_sodium_available();
+
+    $seed = sodium_crypto_pwhash(
+        SODIUM_CRYPTO_BOX_SEEDBYTES,
+        (string) $cryptoSecret,
+        argon2id_salt_from_app_secret(),
+        SODIUM_CRYPTO_PWHASH_OPSLIMIT_INTERACTIVE,
+        SODIUM_CRYPTO_PWHASH_MEMLIMIT_INTERACTIVE,
+        SODIUM_CRYPTO_PWHASH_ALG_ARGON2ID13
+    );
+    $keypair = sodium_crypto_box_seed_keypair($seed);
 
     return [
-        'public_key' => $details['key'],
-        'private_key' => $privateKey,
+        'public_key' => sodium_crypto_box_publickey($keypair),
+        'private_key' => sodium_crypto_box_secretkey($keypair),
+        'keypair' => $keypair,
     ];
 }
 
-function derive_private_key_encryption_key($password, $salt)
+function encrypt_aes_key_for_crypto_secret($aesKey, $recipientCryptoSecret)
 {
-    return hash_pbkdf2('sha256', $password, $salt, 200000, 32, true);
+    $recipientKeys = derive_keypair_from_crypto_secret($recipientCryptoSecret);
+    $sealed = sodium_crypto_box_seal($aesKey, $recipientKeys['public_key']);
+    return base64_encode($sealed);
 }
 
-function encrypt_private_key_with_password($privateKeyPem, $password)
+function decrypt_aes_key_for_crypto_secret($encryptedAesKey, $recipientCryptoSecret)
 {
-    $salt = random_bytes(16);
-    $iv = random_bytes(12);
-    $tag = '';
-    $key = derive_private_key_encryption_key($password, $salt);
-
-    $ciphertext = openssl_encrypt(
-        $privateKeyPem,
-        'aes-256-gcm',
-        $key,
-        OPENSSL_RAW_DATA,
-        $iv,
-        $tag
-    );
-
-    if ($ciphertext === false) {
-        throw new Exception('Impossibile cifrare la chiave privata.');
-    }
-
-    $json = json_encode([
-        'kdf' => 'pbkdf2-sha256',
-        'iterations' => 200000,
-        'salt' => base64_encode($salt),
-        'iv' => base64_encode($iv),
-        'tag' => base64_encode($tag),
-        'ciphertext' => base64_encode($ciphertext),
-    ]);
-
-    if ($json === false) {
-        throw new Exception('Impossibile preparare la chiave privata cifrata.');
-    }
-
-    return $json;
-}
-
-function decrypt_private_key_with_password($encryptedPrivateKey, $password)
-{
-    $data = json_decode($encryptedPrivateKey, true);
-    if (!is_array($data)) {
-        throw new Exception('Formato della chiave privata cifrata non valido.');
-    }
-    $salt = base64_decode((string) $data['salt'], true);
-    $iv = base64_decode((string) $data['iv'], true);
-    $tag = base64_decode((string) $data['tag'], true);
-    $ciphertext = base64_decode((string) $data['ciphertext'], true);
-
-    if ($salt === false || $iv === false || $tag === false || $ciphertext === false) {
-        throw new Exception('Formato della chiave privata cifrata non valido.');
-    }
-
-    $key = derive_private_key_encryption_key($password, $salt);
-    $privateKey = openssl_decrypt($ciphertext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
-
-    if ($privateKey === false) {
-        throw new Exception('Password errata o chiave privata danneggiata.');
-    }
-
-    return $privateKey;
-}
-
-function encrypt_aes_key_for_recipient($aesKey, $publicKeyPem)
-{
-    $encrypted = '';
-    $ok = openssl_public_encrypt($aesKey, $encrypted, $publicKeyPem, OPENSSL_PKCS1_OAEP_PADDING);
-
-    if (!$ok) {
-        throw new Exception('Impossibile cifrare la chiave AES per un destinatario.');
-    }
-
-    return base64_encode($encrypted);
-}
-
-function decrypt_aes_key_for_user($encryptedAesKey, $privateKeyPem)
-{
-    $ciphertext = base64_decode($encryptedAesKey, true);
-    if ($ciphertext === false) {
+    $payload = base64_decode((string) $encryptedAesKey, true);
+    if ($payload === false) {
         throw new Exception('Chiave AES cifrata non valida.');
     }
 
-    $aesKey = '';
-    $ok = openssl_private_decrypt($ciphertext, $aesKey, $privateKeyPem, OPENSSL_PKCS1_OAEP_PADDING);
+    $recipientKeys = derive_keypair_from_crypto_secret($recipientCryptoSecret);
+    $aesKey = sodium_crypto_box_seal_open($payload, $recipientKeys['keypair']);
 
-    if (!$ok) {
-        throw new Exception('Impossibile decifrare la chiave AES.');
+    if ($aesKey === false) {
+        throw new Exception('Impossibile decifrare la chiave AES per questa sessione.');
     }
 
     return $aesKey;

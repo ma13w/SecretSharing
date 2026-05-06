@@ -9,9 +9,10 @@ services:
     environment:
       DB_HOST: db
       DB_NAME: secure_secret_sharing
-      DB_USER: secret_user
-      DB_PASS: AWJDiajdwadwaiD123JAIWdwa123!!!diAW
+      DB_USER: mattew
+      DB_PASS: ${DB_PASS}
       DB_CHARSET: utf8mb4
+      APP_SECRET_KEY: ${APP_SECRET_KEY}
     volumes:
       - ./:/var/www/html
     depends_on:
@@ -23,10 +24,10 @@ services:
     container_name: secure_secret_db
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: AIWd17&!dmawid!123AWIpoalwddwaiAWDu90
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASS}
       MYSQL_DATABASE: secure_secret_sharing
-      MYSQL_USER: secret_user
-      MYSQL_PASSWORD: AWJDiajdwadwaiD123JAIWdwa123!!!diAW
+      MYSQL_USER: mattew
+      MYSQL_PASSWORD: ${DB_PASS}
     ports:
       - "3307:3306"
     volumes:

@@ -62,22 +62,43 @@ function is_secret_available($secret)
     return secret_status($secret) === 'Attivo';
 }
 
-function selected_recipients_from_post()
+function selected_recipient_codes_from_post()
 {
-    $recipients = $_POST['recipients'] ?? [];
-    if (!is_array($recipients)) {
+    $raw = trim((string) ($_POST['recipient_codes'] ?? ''));
+    if ($raw === '') {
         return [];
     }
 
-    $ids = [];
-    foreach ($recipients as $recipientId) {
-        $recipientId = (int) $recipientId;
-        if ($recipientId > 0 && !in_array($recipientId, $ids, true)) {
-            $ids[] = $recipientId;
+    $parts = preg_split('/[\s,;]+/', $raw);
+    $codes = [];
+
+    foreach ((array) $parts as $part) {
+        $code = normalize_session_code($part);
+        if (is_valid_session_code($code) && !in_array($code, $codes, true)) {
+            $codes[] = $code;
         }
     }
 
-    return $ids;
+    return $codes;
+}
+
+function normalize_session_code($rawValue)
+{
+    $normalized = strtoupper((string) $rawValue);
+    return preg_replace('/[^A-Z2-7]/', '', $normalized) ?? '';
+}
+
+function is_valid_session_code($code)
+{
+    return is_string($code)
+        && strlen($code) === SESSION_CODE_LENGTH
+        && preg_match('/^[A-Z2-7]{' . SESSION_CODE_LENGTH . '}$/', $code) === 1;
+}
+
+function format_session_code($code)
+{
+    $code = normalize_session_code($code);
+    return trim(chunk_split($code, 4, '-'), '-');
 }
 
 function page_header($title)
@@ -97,15 +118,9 @@ function page_header($title)
 <header class="topbar">
     <a class="brand" href="index.php">Secure Secret Sharing</a>
     <nav>
-        <?php if ($user): ?>
-            <a href="dashboard.php">Dashboard</a>
-            <a href="upload.php">Upload</a>
-            <a href="create_text_secret.php">Testo</a>
-            <a href="logout.php">Logout</a>
-        <?php else: ?>
-            <a href="login.php">Login</a>
-            <a href="register.php">Registrati</a>
-        <?php endif; ?>
+        <a href="dashboard.php">Dashboard</a>
+        <a href="create_text_secret.php">Nuovo testo</a>
+        <a href="logout.php">Nuovo codice</a>
     </nav>
 </header>
 <main class="container">
@@ -114,6 +129,10 @@ function page_header($title)
         <div class="alert <?= e($type) ?>"><?= e($message) ?></div>
     <?php endif; ?>
 <?php endforeach; ?>
+<section class="panel">
+    <p><strong>Il tuo codice sessione:</strong> <code><?= e(format_session_code($user['session_code'] ?? '')) ?></code></p>
+    <p class="muted">Condividi questo codice temporaneo per ricevere secret.</p>
+</section>
     <?php
 }
 
@@ -122,7 +141,7 @@ function page_footer()
     ?>
 </main>
 <footer class="footer">
-    Progetto didattico PHP 8+ con AES-256-GCM, RSA-OAEP, PDO e CSRF.
+    Progetto didattico PHP 8+ con AES-256-GCM, PDO e CSRF.
 </footer>
 </body>
 </html>

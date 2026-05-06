@@ -1,9 +1,7 @@
 <?php
 
 require_once __DIR__ . '/db.php';
-require_once __DIR__ . '/crypto.php';
 require_once __DIR__ . '/helpers.php';
-require_once __DIR__ . '/user_service.php';
 require_once __DIR__ . '/secret_service.php';
 
 function start_secure_session()
@@ -24,46 +22,45 @@ function start_secure_session()
     ]);
 
     session_start();
+    ensure_current_session_code();
+    touch_session_code((string) $_SESSION['session_code'], (string) $_SESSION['session_crypto_secret']);
     run_expired_secret_cleanup_once();
+}
+
+function ensure_current_session_code()
+{
+    if (
+        !empty($_SESSION['session_code'])
+        && is_valid_session_code((string) $_SESSION['session_code'])
+        && !empty($_SESSION['session_crypto_secret'])
+    ) {
+        return;
+    }
+
+    for ($i = 0; $i < 10; $i++) {
+        $code = generate_visible_session_code();
+        if (!session_code_exists($code)) {
+            $_SESSION['session_code'] = $code;
+            $_SESSION['session_crypto_secret'] = base64_encode(random_bytes(32));
+            return;
+        }
+    }
+
+    throw new Exception('Impossibile generare un codice sessione univoco.');
 }
 
 function current_user()
 {
-    if (empty($_SESSION['user_id'])) {
-        return null;
-    }
-
-    $stmt = db()->prepare('SELECT id, username, email, public_key, created_at FROM users WHERE id = :id');
-    $stmt->execute(['id' => (int) $_SESSION['user_id']]);
-    $user = $stmt->fetch();
-
-    return $user ?: null;
+    return [
+        'session_code' => (string) ($_SESSION['session_code'] ?? ''),
+    ];
 }
 
 function require_login()
 {
-    if (current_user() === null) {
-        flash('error', 'Devi effettuare il login per accedere a questa pagina.');
-        redirect('login.php');
+    if (empty($_SESSION['session_code'])) {
+        ensure_current_session_code();
     }
-}
-
-function login_user($identity, $password)
-{
-    $user = find_user_for_login($identity);
-
-    if (!$user || !password_verify($password, $user['password_hash'])) {
-        return false;
-    }
-
-    $privateKey = decrypt_private_key_with_password((string) $user['encrypted_private_key'], $password);
-
-    session_regenerate_id(true);
-    $_SESSION['user_id'] = (int) $user['id'];
-    $_SESSION['username'] = $user['username'];
-    $_SESSION['private_key_pem'] = $privateKey;
-
-    return true;
 }
 
 function logout_user()
@@ -76,4 +73,17 @@ function logout_user()
     }
 
     session_destroy();
+}
+
+function generate_visible_session_code()
+{
+    $alphabet = SESSION_CODE_ALPHABET;
+    $maxIndex = strlen($alphabet) - 1;
+    $code = '';
+
+    for ($i = 0; $i < SESSION_CODE_LENGTH; $i++) {
+        $code .= $alphabet[random_int(0, $maxIndex)];
+    }
+
+    return $code;
 }

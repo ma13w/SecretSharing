@@ -3,4 +3,3 @@ db_data
 *.log
 storage/encrypted_files/*
 !storage/encrypted_files/.gitkeep
-
