@@ -1,0 +1,52 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: secure_secret_app
+    ports:
+      - "40043:80"
+    environment:
+      DB_HOST: db
+      DB_NAME: secure_secret_sharing
+      DB_USER: secret_user
+      DB_PASS: AWJDiajdwadwaiD123JAIWdwa123!!!diAW
+      DB_CHARSET: utf8mb4
+    volumes:
+      - ./:/var/www/html
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mariadb:11.4
+    container_name: secure_secret_db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: AIWd17&!dmawid!123AWIpoalwddwaiAWDu90
+      MYSQL_DATABASE: secure_secret_sharing
+      MYSQL_USER: secret_user
+      MYSQL_PASSWORD: AWJDiajdwadwaiD123JAIWdwa123!!!diAW
+    ports:
+      - "3307:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  adminer:
+    image: adminer:4
+    container_name: secure_secret_adminer
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db_data:
