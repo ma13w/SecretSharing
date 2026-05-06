@@ -35,7 +35,11 @@ page_header('Dettaglio secret');
     </div>
     <div class="actions">
         <?php if (is_secret_available($secret)): ?>
-            <a class="button primary" href="download.php?id=<?= (int) $secret['id'] ?>">Visualizza testo</a>
+            <form method="post" action="download.php" class="inline-form">
+                <?= csrf_field() ?>
+                <input type="hidden" name="id" value="<?= (int) $secret['id'] ?>">
+                <button class="button primary" type="submit">Visualizza testo</button>
+            </form>
         <?php endif; ?>
         <?php if ($isOwner && (int) $secret['is_revoked'] === 0): ?>
             <form method="post" action="delete_secret.php" class="inline-form">

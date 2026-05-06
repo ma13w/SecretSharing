@@ -1,13 +1,23 @@
 <?php
 
 require_once __DIR__ . '/../app/auth.php';
+require_once __DIR__ . '/../app/csrf.php';
 require_once __DIR__ . '/../app/secret_service.php';
 
 start_secure_session();
 require_login();
 
 $user = current_user();
-$secretId = max(0, (int) ($_GET['id'] ?? 0));
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    redirect('dashboard.php');
+}
+
+if (!verify_csrf_token($_POST['csrf_token'] ?? null)) {
+    flash('error', 'Token CSRF non valido.');
+    redirect('dashboard.php');
+}
+
+$secretId = max(0, (int) ($_POST['id'] ?? 0));
 
 $secret = find_secret_by_id($secretId);
 if (!$secret) {
@@ -37,6 +47,8 @@ try {
 
     header('Content-Type: text/plain; charset=utf-8');
     header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
     echo $plaintext;
     exit;
 } catch (Exception $exception) {

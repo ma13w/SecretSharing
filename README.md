@@ -21,8 +21,11 @@ Versione semplificata, solo **testi segreti** con codice sessione temporaneo.
 
 1. Importa `sql/schema.sql`.
 2. Configura DB in `app/config.php` o variabili ambiente.
-3. Assicurati che `storage/encrypted_files/` sia scrivibile.
-4. Avvia:
+3. Imposta variabili ambiente obbligatorie:
+   - `APP_SECRET_KEY`
+   - `SESSION_SECRET_KEK`
+4. Assicurati che `storage/encrypted_files/` sia scrivibile.
+5. Avvia:
 
 ```bash
 php -S localhost:8000 -t public
@@ -34,4 +37,19 @@ Apri `http://localhost:8000`.
 
 ```bash
 docker compose up --build
+```
+
+## Migrazione DB (se hai un database gia esistente)
+
+```sql
+TRUNCATE TABLE session_codes;
+
+ALTER TABLE session_codes
+  ADD COLUMN crypto_secret_enc TEXT NOT NULL AFTER session_code,
+  ADD COLUMN crypto_secret_iv VARCHAR(64) NOT NULL AFTER crypto_secret_enc,
+  ADD COLUMN crypto_secret_tag VARCHAR(64) NOT NULL AFTER crypto_secret_iv,
+  ADD COLUMN kek_version TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER crypto_secret_tag;
+
+ALTER TABLE session_codes
+  DROP COLUMN crypto_secret;
 ```

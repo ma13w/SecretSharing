@@ -7,11 +7,22 @@ define('DB_USER', getenv('DB_USER') ?: 'root');
 define('DB_PASS', getenv('DB_PASS') ?: '');
 define('DB_CHARSET', getenv('DB_CHARSET') ?: 'utf8mb4');
 
+function require_env_value($name)
+{
+    $value = getenv($name);
+    if (!is_string($value) || trim($value) === '') {
+        throw new Exception('Variabile ambiente obbligatoria mancante: ' . $name);
+    }
+
+    return $value;
+}
+
 const APP_NAME = 'Secure Secret Sharing';
 const MAX_UPLOAD_SIZE = 10 * 1024 * 1024; // 10 MB
 const SESSION_CODE_LENGTH = 16;
 const SESSION_CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-define('APP_SECRET_KEY', getenv('APP_SECRET_KEY') ?: 'ITSOSDEMOPASS');
+define('APP_SECRET_KEY', require_env_value('APP_SECRET_KEY'));
+define('SESSION_SECRET_KEK', require_env_value('SESSION_SECRET_KEK'));
 
 define('BASE_PATH', dirname(__DIR__));
 define('STORAGE_PATH', BASE_PATH . DIRECTORY_SEPARATOR . 'storage');

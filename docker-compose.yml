@@ -13,6 +13,7 @@ services:
       DB_PASS: ${DB_PASS}
       DB_CHARSET: utf8mb4
       APP_SECRET_KEY: ${APP_SECRET_KEY}
+      SESSION_SECRET_KEK: ${SESSION_SECRET_KEK}
     volumes:
       - ./:/var/www/html
     depends_on:

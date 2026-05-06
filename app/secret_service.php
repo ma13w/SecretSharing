@@ -70,24 +70,46 @@ function session_code_exists($code)
 
 function touch_session_code($sessionCode, $cryptoSecret)
 {
+    $encryptedSecret = encrypt_session_crypto_secret($cryptoSecret);
+
     $stmt = db()->prepare(
-        'INSERT INTO session_codes (session_code, crypto_secret, last_seen_at)
-         VALUES (:session_code, :crypto_secret, NOW())
-         ON DUPLICATE KEY UPDATE crypto_secret = VALUES(crypto_secret), last_seen_at = NOW()'
+        'INSERT INTO session_codes (session_code, crypto_secret_enc, crypto_secret_iv, crypto_secret_tag, kek_version, last_seen_at)
+         VALUES (:session_code, :crypto_secret_enc, :crypto_secret_iv, :crypto_secret_tag, :kek_version, NOW())
+         ON DUPLICATE KEY UPDATE
+            crypto_secret_enc = VALUES(crypto_secret_enc),
+            crypto_secret_iv = VALUES(crypto_secret_iv),
+            crypto_secret_tag = VALUES(crypto_secret_tag),
+            kek_version = VALUES(kek_version),
+            last_seen_at = NOW()'
     );
     $stmt->execute([
         'session_code' => $sessionCode,
-        'crypto_secret' => $cryptoSecret,
+        'crypto_secret_enc' => $encryptedSecret['ciphertext'],
+        'crypto_secret_iv' => $encryptedSecret['iv'],
+        'crypto_secret_tag' => $encryptedSecret['tag'],
+        'kek_version' => 1,
     ]);
 }
 
 function find_session_crypto_secret_by_code($sessionCode)
 {
-    $stmt = db()->prepare('SELECT crypto_secret FROM session_codes WHERE session_code = :session_code LIMIT 1');
+    $stmt = db()->prepare(
+        'SELECT crypto_secret_enc, crypto_secret_iv, crypto_secret_tag
+         FROM session_codes
+         WHERE session_code = :session_code
+         LIMIT 1'
+    );
     $stmt->execute(['session_code' => $sessionCode]);
-    $secret = $stmt->fetchColumn();
+    $row = $stmt->fetch();
+    if (!$row) {
+        return null;
+    }
 
-    return is_string($secret) && $secret !== '' ? $secret : null;
+    return decrypt_session_crypto_secret(
+        (string) ($row['crypto_secret_enc'] ?? ''),
+        (string) ($row['crypto_secret_iv'] ?? ''),
+        (string) ($row['crypto_secret_tag'] ?? '')
+    );
 }
 
 function fetch_sent_secrets_for_code($sessionCode)
@@ -327,4 +349,54 @@ function normalize_secret_recipient_codes(array $recipientCodes)
     }
 
     return $normalizedCodes;
+}
+
+function session_secret_kek_key()
+{
+    return hash('sha256', (string) SESSION_SECRET_KEK, true);
+}
+
+function encrypt_session_crypto_secret($cryptoSecret)
+{
+    $iv = random_bytes(12);
+    $tag = '';
+    $ciphertext = openssl_encrypt(
+        (string) $cryptoSecret,
+        'aes-256-gcm',
+        session_secret_kek_key(),
+        OPENSSL_RAW_DATA,
+        $iv,
+        $tag
+    );
+
+    if ($ciphertext === false) {
+        throw new Exception('Impossibile cifrare il segreto di sessione.');
+    }
+
+    return [
+        'ciphertext' => base64_encode($ciphertext),
+        'iv' => base64_encode($iv),
+        'tag' => base64_encode($tag),
+    ];
+}
+
+function decrypt_session_crypto_secret($ciphertext, $iv, $tag)
+{
+    $decodedCiphertext = base64_decode((string) $ciphertext, true);
+    $decodedIv = base64_decode((string) $iv, true);
+    $decodedTag = base64_decode((string) $tag, true);
+    if ($decodedCiphertext === false || $decodedIv === false || $decodedTag === false) {
+        return null;
+    }
+
+    $plaintext = openssl_decrypt(
+        $decodedCiphertext,
+        'aes-256-gcm',
+        session_secret_kek_key(),
+        OPENSSL_RAW_DATA,
+        $decodedIv,
+        $decodedTag
+    );
+
+    return $plaintext === false ? null : $plaintext;
 }

@@ -6,7 +6,10 @@ USE secure_secret_sharing;
 
 CREATE TABLE IF NOT EXISTS session_codes (
   session_code CHAR(16) PRIMARY KEY,
-  crypto_secret VARCHAR(128) NOT NULL,
+  crypto_secret_enc TEXT NOT NULL,
+  crypto_secret_iv VARCHAR(64) NOT NULL,
+  crypto_secret_tag VARCHAR(64) NOT NULL,
+  kek_version TINYINT UNSIGNED NOT NULL DEFAULT 1,
   last_seen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
