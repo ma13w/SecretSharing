@@ -21,6 +21,10 @@ const APP_NAME = 'Secure Secret Sharing';
 const MAX_UPLOAD_SIZE = 10 * 1024 * 1024; // 10 MB
 const SESSION_CODE_LENGTH = 16;
 const SESSION_CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const SESSION_CODE_TTL_SECONDS = 1800;
+define('APP_ENV', getenv('APP_ENV') ?: 'production');
+define('ALLOW_INSECURE_HTTP', filter_var(getenv('ALLOW_INSECURE_HTTP') ?: false, FILTER_VALIDATE_BOOLEAN));
+define('TRUST_PROXY_HEADERS', filter_var(getenv('TRUST_PROXY_HEADERS') ?: false, FILTER_VALIDATE_BOOLEAN));
 define('APP_SECRET_KEY', require_env_value('APP_SECRET_KEY'));
 define('SESSION_SECRET_KEK', require_env_value('SESSION_SECRET_KEK'));
 

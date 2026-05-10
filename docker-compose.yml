@@ -5,13 +5,16 @@ services:
       dockerfile: docker/php/Dockerfile
     container_name: secure_secret_app
     ports:
-      - "40043:80"
+      - "40044:80"
     environment:
       DB_HOST: db
       DB_NAME: secure_secret_sharing
       DB_USER: mattew
       DB_PASS: ${DB_PASS}
       DB_CHARSET: utf8mb4
+      APP_ENV: ${APP_ENV:-development}
+      ALLOW_INSECURE_HTTP: ${ALLOW_INSECURE_HTTP:-false}
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-true}
       APP_SECRET_KEY: ${APP_SECRET_KEY}
       SESSION_SECRET_KEK: ${SESSION_SECRET_KEK}
     volumes:

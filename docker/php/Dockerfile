@@ -1,7 +1,10 @@
 FROM php:8.2-apache
 
-RUN docker-php-ext-install pdo_mysql \
-    && a2enmod headers
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssl \
+    && rm -rf /var/lib/apt/lists/* \
+    && docker-php-ext-install pdo_mysql \
+    && a2enmod headers rewrite ssl
 
 COPY docker/apache/000-default.conf /etc/apache2/sites-available/000-default.conf
 COPY docker/php/php.ini /usr/local/etc/php/conf.d/zz-app.ini
@@ -12,4 +15,3 @@ RUN chmod +x /usr/local/bin/app-entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/app-entrypoint.sh"]
 
 WORKDIR /var/www/html
-

@@ -55,10 +55,49 @@ function run_expired_secret_cleanup_once()
     $hasRun = true;
 
     try {
+        purge_expired_session_codes();
         purge_expired_secret_files();
     } catch (Throwable $throwable) {
         error_log('Errore cleanup secret scaduti: ' . $throwable->getMessage());
     }
+}
+
+function session_code_ttl_cutoff_datetime()
+{
+    return date('Y-m-d H:i:s', time() - SESSION_CODE_TTL_SECONDS);
+}
+
+function delete_session_code($sessionCode)
+{
+    $stmt = db()->prepare('DELETE FROM session_codes WHERE session_code = :session_code');
+    $stmt->execute(['session_code' => $sessionCode]);
+
+    return $stmt->rowCount() > 0;
+}
+
+function purge_expired_session_codes()
+{
+    $stmt = db()->prepare('DELETE FROM session_codes WHERE last_seen_at < :cutoff');
+    $stmt->execute(['cutoff' => session_code_ttl_cutoff_datetime()]);
+
+    return $stmt->rowCount();
+}
+
+function is_session_code_active($sessionCode)
+{
+    $stmt = db()->prepare(
+        'SELECT 1
+         FROM session_codes
+         WHERE session_code = :session_code
+           AND last_seen_at >= :cutoff
+         LIMIT 1'
+    );
+    $stmt->execute([
+        'session_code' => $sessionCode,
+        'cutoff' => session_code_ttl_cutoff_datetime(),
+    ]);
+
+    return (bool) $stmt->fetchColumn();
 }
 
 function session_code_exists($code)
@@ -93,13 +132,22 @@ function touch_session_code($sessionCode, $cryptoSecret)
 
 function find_session_crypto_secret_by_code($sessionCode)
 {
+    return find_active_session_crypto_secret_by_code($sessionCode);
+}
+
+function find_active_session_crypto_secret_by_code($sessionCode)
+{
     $stmt = db()->prepare(
         'SELECT crypto_secret_enc, crypto_secret_iv, crypto_secret_tag
          FROM session_codes
          WHERE session_code = :session_code
+           AND last_seen_at >= :cutoff
          LIMIT 1'
     );
-    $stmt->execute(['session_code' => $sessionCode]);
+    $stmt->execute([
+        'session_code' => $sessionCode,
+        'cutoff' => session_code_ttl_cutoff_datetime(),
+    ]);
     $row = $stmt->fetch();
     if (!$row) {
         return null;
@@ -310,7 +358,7 @@ function create_secret_with_recipients(array $payload)
              VALUES (:secret_id, :recipient_code, :encrypted_aes_key)'
         );
         foreach ($recipientCodes as $recipientCode) {
-            $recipientCryptoSecret = find_session_crypto_secret_by_code($recipientCode);
+            $recipientCryptoSecret = find_active_session_crypto_secret_by_code($recipientCode);
             if ($recipientCryptoSecret === null) {
                 throw new Exception('Codice destinatario non valido o non attivo: ' . $recipientCode);
             }

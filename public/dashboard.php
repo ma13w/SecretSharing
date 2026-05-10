@@ -11,9 +11,7 @@ $sentSecrets = fetch_sent_secrets_for_code((string) $user['session_code']);
 $receivedSecrets = fetch_received_secrets_for_code((string) $user['session_code']);
 
 page_header('Dashboard');
-$shareLink = 'http' . ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 's' : '') . '://'
-    . ($_SERVER['HTTP_HOST'] ?? 'localhost')
-    . '/create_text_secret.php?to=' . rawurlencode((string) $user['session_code']);
+$shareLink = current_base_url() . '/create_text_secret.php?to=' . rawurlencode((string) $user['session_code']);
 ?>
 <section class="page-title">
     <div>
