@@ -2,7 +2,6 @@
 
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/db.php';
-require_once __DIR__ . '/crypto.php';
 require_once __DIR__ . '/helpers.php';
 
 function generate_safe_filename($extension = 'txt')
@@ -107,38 +106,40 @@ function session_code_exists($code)
     return (bool) $stmt->fetchColumn();
 }
 
-function touch_session_code($sessionCode, $cryptoSecret)
+function touch_session_code($sessionCode)
 {
-    $encryptedSecret = encrypt_session_crypto_secret($cryptoSecret);
-
     $stmt = db()->prepare(
-        'INSERT INTO session_codes (session_code, crypto_secret_enc, crypto_secret_iv, crypto_secret_tag, kek_version, last_seen_at)
-         VALUES (:session_code, :crypto_secret_enc, :crypto_secret_iv, :crypto_secret_tag, :kek_version, NOW())
+        'INSERT INTO session_codes (session_code, last_seen_at)
+         VALUES (:session_code, NOW())
          ON DUPLICATE KEY UPDATE
-            crypto_secret_enc = VALUES(crypto_secret_enc),
-            crypto_secret_iv = VALUES(crypto_secret_iv),
-            crypto_secret_tag = VALUES(crypto_secret_tag),
-            kek_version = VALUES(kek_version),
             last_seen_at = NOW()'
     );
     $stmt->execute([
         'session_code' => $sessionCode,
-        'crypto_secret_enc' => $encryptedSecret['ciphertext'],
-        'crypto_secret_iv' => $encryptedSecret['iv'],
-        'crypto_secret_tag' => $encryptedSecret['tag'],
-        'kek_version' => 1,
     ]);
 }
 
-function find_session_crypto_secret_by_code($sessionCode)
-{
-    return find_active_session_crypto_secret_by_code($sessionCode);
-}
-
-function find_active_session_crypto_secret_by_code($sessionCode)
+function update_session_public_key($sessionCode, $publicKey)
 {
     $stmt = db()->prepare(
-        'SELECT crypto_secret_enc, crypto_secret_iv, crypto_secret_tag
+        'UPDATE session_codes
+         SET public_key = :public_key, last_seen_at = NOW()
+         WHERE session_code = :session_code
+           AND last_seen_at >= :cutoff'
+    );
+    $stmt->execute([
+        'public_key' => $publicKey,
+        'session_code' => $sessionCode,
+        'cutoff' => session_code_ttl_cutoff_datetime(),
+    ]);
+
+    return is_session_code_active($sessionCode);
+}
+
+function find_active_session_public_key_by_code($sessionCode)
+{
+    $stmt = db()->prepare(
+        'SELECT public_key
          FROM session_codes
          WHERE session_code = :session_code
            AND last_seen_at >= :cutoff
@@ -153,11 +154,22 @@ function find_active_session_crypto_secret_by_code($sessionCode)
         return null;
     }
 
-    return decrypt_session_crypto_secret(
-        (string) ($row['crypto_secret_enc'] ?? ''),
-        (string) ($row['crypto_secret_iv'] ?? ''),
-        (string) ($row['crypto_secret_tag'] ?? '')
-    );
+    $publicKey = trim((string) ($row['public_key'] ?? ''));
+    return $publicKey === '' ? null : $publicKey;
+}
+
+function find_active_public_keys_by_codes(array $recipientCodes)
+{
+    $keys = [];
+
+    foreach (normalize_secret_recipient_codes($recipientCodes) as $recipientCode) {
+        $publicKey = find_active_session_public_key_by_code($recipientCode);
+        if ($publicKey !== null) {
+            $keys[$recipientCode] = $publicKey;
+        }
+    }
+
+    return $keys;
 }
 
 function fetch_sent_secrets_for_code($sessionCode)
@@ -252,43 +264,50 @@ function revoke_secret_by_owner($secretId, $ownerSessionCode)
     return $stmt->rowCount() > 0;
 }
 
-function create_text_secret_for_code($ownerSessionCode, $text, array $recipientCodes, $expiresAt, $maxDownloads)
+function create_client_encrypted_text_secret_for_code($ownerSessionCode, $clientEncryptedPayloadJson, array $recipientCodes, $expiresAt, $maxDownloads)
 {
-    return create_secret_with_recipients([
+    $payload = json_decode((string) $clientEncryptedPayloadJson, true);
+    if (!is_array($payload)) {
+        throw new Exception('Payload cifrato non valido.');
+    }
+
+    if (($payload['crypto_mode'] ?? '') !== 'client_rsa_aes_gcm') {
+        throw new Exception('Modalita crittografica non supportata.');
+    }
+
+    foreach (['ciphertext', 'iv'] as $requiredField) {
+        if (!is_string($payload[$requiredField] ?? null) || $payload[$requiredField] === '') {
+            throw new Exception('Payload cifrato incompleto.');
+        }
+    }
+
+    if (!is_array($payload['wrapped_keys'] ?? null) || !$payload['wrapped_keys']) {
+        throw new Exception('Chiavi cifrate per destinatario mancanti.');
+    }
+
+    return create_client_encrypted_secret_with_recipients([
         'owner_session_code' => $ownerSessionCode,
         'original_name' => 'secret-text-' . date('Ymd-His') . '.txt',
         'type' => 'text',
-        'mime_type' => 'text/plain',
-        'plaintext' => (string) $text,
-        'extension' => 'txt',
+        'mime_type' => 'application/json',
+        'size_bytes' => strlen((string) $payload['ciphertext']),
+        'crypto_mode' => 'client_rsa_aes_gcm',
+        'iv' => (string) $payload['iv'],
+        'auth_tag' => '',
+        'sha256_hash' => hash('sha256', (string) $clientEncryptedPayloadJson),
+        'payload_json' => json_encode([
+            'version' => (int) ($payload['version'] ?? 1),
+            'crypto_mode' => 'client_rsa_aes_gcm',
+            'key_wrap' => 'RSA-OAEP',
+            'cipher' => 'AES-GCM',
+            'iv' => (string) $payload['iv'],
+            'ciphertext' => (string) $payload['ciphertext'],
+        ], JSON_UNESCAPED_SLASHES),
+        'wrapped_keys' => (array) $payload['wrapped_keys'],
         'recipient_codes' => $recipientCodes,
         'expires_at' => $expiresAt,
         'max_downloads' => $maxDownloads,
     ]);
-}
-
-function decrypt_secret_payload_for_recipient(array $secret, array $recipient, $recipientCryptoSecret)
-{
-    $storedName = basename((string) $secret['stored_name']);
-    $storedPath = ENCRYPTED_FILES_PATH . DIRECTORY_SEPARATOR . $storedName;
-
-    if (!is_file($storedPath)) {
-        throw new Exception('File cifrato non trovato nello storage.');
-    }
-
-    $ciphertext = file_get_contents($storedPath);
-    if ($ciphertext === false) {
-        throw new Exception('Impossibile leggere il file cifrato.');
-    }
-
-    $aesKey = decrypt_aes_key_for_crypto_secret((string) $recipient['encrypted_aes_key'], (string) $recipientCryptoSecret);
-    $plaintext = decrypt_content_aes_gcm($ciphertext, $aesKey, (string) $secret['iv'], (string) $secret['auth_tag']);
-
-    if (!hash_equals((string) $secret['sha256_hash'], hash('sha256', $plaintext))) {
-        throw new Exception('Hash SHA-256 non corrispondente.');
-    }
-
-    return $plaintext;
 }
 
 function mark_secret_download_opened($secretId, $secretRecipientId)
@@ -315,17 +334,53 @@ function mark_secret_download_opened($secretId, $secretRecipientId)
     }
 }
 
-function create_secret_with_recipients(array $payload)
+function read_secret_stored_payload(array $secret)
+{
+    $storedName = basename((string) ($secret['stored_name'] ?? ''));
+    if ($storedName === '') {
+        throw new Exception('Nome file del secret non valido.');
+    }
+
+    $storedPath = ENCRYPTED_FILES_PATH . DIRECTORY_SEPARATOR . $storedName;
+    if (!is_file($storedPath)) {
+        throw new Exception('File cifrato non trovato nello storage.');
+    }
+
+    $payload = file_get_contents($storedPath);
+    if ($payload === false) {
+        throw new Exception('Impossibile leggere il file cifrato.');
+    }
+
+    return $payload;
+}
+
+function load_client_encrypted_secret_payload(array $secret)
+{
+    $payload = json_decode(read_secret_stored_payload($secret), true);
+    if (!is_array($payload)) {
+        throw new Exception('Payload cifrato non valido.');
+    }
+
+    return $payload;
+}
+
+function load_client_encrypted_secret_payload_for_recipient(array $secret, array $recipient)
+{
+    $payload = load_client_encrypted_secret_payload($secret);
+    $payload['encrypted_aes_key'] = (string) ($recipient['encrypted_aes_key'] ?? '');
+    return $payload;
+}
+
+function create_client_encrypted_secret_with_recipients(array $payload)
 {
     $storedName = '';
 
     try {
-        $storedName = generate_safe_filename((string) $payload['extension']);
+        $storedName = generate_safe_filename('json');
         $storedPath = ENCRYPTED_FILES_PATH . DIRECTORY_SEPARATOR . $storedName;
-        $encrypted = encrypt_content_aes_gcm((string) $payload['plaintext']);
 
-        if (file_put_contents($storedPath, $encrypted['ciphertext'], LOCK_EX) === false) {
-            throw new Exception('Impossibile salvare il file cifrato.');
+        if (file_put_contents($storedPath, (string) $payload['payload_json'], LOCK_EX) === false) {
+            throw new Exception('Impossibile salvare il payload cifrato.');
         }
 
         $recipientCodes = normalize_secret_recipient_codes((array) $payload['recipient_codes']);
@@ -334,20 +389,21 @@ function create_secret_with_recipients(array $payload)
 
         $insertSecret = db()->prepare(
             'INSERT INTO secrets
-             (owner_session_code, original_name, stored_name, type, mime_type, size_bytes, iv, auth_tag, sha256_hash, expires_at, max_downloads)
+             (owner_session_code, original_name, stored_name, crypto_mode, type, mime_type, size_bytes, iv, auth_tag, sha256_hash, expires_at, max_downloads)
              VALUES
-             (:owner_session_code, :original_name, :stored_name, :type, :mime_type, :size_bytes, :iv, :auth_tag, :sha256_hash, :expires_at, :max_downloads)'
+             (:owner_session_code, :original_name, :stored_name, :crypto_mode, :type, :mime_type, :size_bytes, :iv, :auth_tag, :sha256_hash, :expires_at, :max_downloads)'
         );
         $insertSecret->execute([
             'owner_session_code' => $payload['owner_session_code'],
             'original_name' => $payload['original_name'],
             'stored_name' => $storedName,
+            'crypto_mode' => $payload['crypto_mode'],
             'type' => $payload['type'],
             'mime_type' => $payload['mime_type'],
-            'size_bytes' => strlen((string) $payload['plaintext']),
-            'iv' => $encrypted['iv'],
-            'auth_tag' => $encrypted['auth_tag'],
-            'sha256_hash' => hash('sha256', (string) $payload['plaintext']),
+            'size_bytes' => $payload['size_bytes'],
+            'iv' => $payload['iv'],
+            'auth_tag' => $payload['auth_tag'],
+            'sha256_hash' => $payload['sha256_hash'],
             'expires_at' => $payload['expires_at'],
             'max_downloads' => $payload['max_downloads'],
         ]);
@@ -358,15 +414,19 @@ function create_secret_with_recipients(array $payload)
              VALUES (:secret_id, :recipient_code, :encrypted_aes_key)'
         );
         foreach ($recipientCodes as $recipientCode) {
-            $recipientCryptoSecret = find_active_session_crypto_secret_by_code($recipientCode);
-            if ($recipientCryptoSecret === null) {
+            $encryptedAesKey = (string) ($payload['wrapped_keys'][$recipientCode] ?? '');
+            if ($encryptedAesKey === '') {
+                throw new Exception('Chiave cifrata mancante per il destinatario: ' . $recipientCode);
+            }
+
+            if (find_active_session_public_key_by_code($recipientCode) === null) {
                 throw new Exception('Codice destinatario non valido o non attivo: ' . $recipientCode);
             }
 
             $insertRecipient->execute([
                 'secret_id' => $secretId,
                 'recipient_code' => $recipientCode,
-                'encrypted_aes_key' => encrypt_aes_key_for_crypto_secret($encrypted['key'], $recipientCryptoSecret),
+                'encrypted_aes_key' => $encryptedAesKey,
             ]);
         }
 
@@ -385,7 +445,6 @@ function create_secret_with_recipients(array $payload)
         throw $exception;
     }
 }
-
 function normalize_secret_recipient_codes(array $recipientCodes)
 {
     $normalizedCodes = [];
@@ -397,54 +456,4 @@ function normalize_secret_recipient_codes(array $recipientCodes)
     }
 
     return $normalizedCodes;
-}
-
-function session_secret_kek_key()
-{
-    return hash('sha256', (string) SESSION_SECRET_KEK, true);
-}
-
-function encrypt_session_crypto_secret($cryptoSecret)
-{
-    $iv = random_bytes(12);
-    $tag = '';
-    $ciphertext = openssl_encrypt(
-        (string) $cryptoSecret,
-        'aes-256-gcm',
-        session_secret_kek_key(),
-        OPENSSL_RAW_DATA,
-        $iv,
-        $tag
-    );
-
-    if ($ciphertext === false) {
-        throw new Exception('Impossibile cifrare il segreto di sessione.');
-    }
-
-    return [
-        'ciphertext' => base64_encode($ciphertext),
-        'iv' => base64_encode($iv),
-        'tag' => base64_encode($tag),
-    ];
-}
-
-function decrypt_session_crypto_secret($ciphertext, $iv, $tag)
-{
-    $decodedCiphertext = base64_decode((string) $ciphertext, true);
-    $decodedIv = base64_decode((string) $iv, true);
-    $decodedTag = base64_decode((string) $tag, true);
-    if ($decodedCiphertext === false || $decodedIv === false || $decodedTag === false) {
-        return null;
-    }
-
-    $plaintext = openssl_decrypt(
-        $decodedCiphertext,
-        'aes-256-gcm',
-        session_secret_kek_key(),
-        OPENSSL_RAW_DATA,
-        $decodedIv,
-        $decodedTag
-    );
-
-    return $plaintext === false ? null : $plaintext;
 }

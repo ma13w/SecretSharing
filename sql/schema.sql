@@ -6,10 +6,7 @@ USE secure_secret_sharing;
 
 CREATE TABLE IF NOT EXISTS session_codes (
   session_code CHAR(16) PRIMARY KEY,
-  crypto_secret_enc TEXT NOT NULL,
-  crypto_secret_iv VARCHAR(64) NOT NULL,
-  crypto_secret_tag VARCHAR(64) NOT NULL,
-  kek_version TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  public_key TEXT NULL,
   last_seen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_session_codes_last_seen_at (last_seen_at)
 ) ENGINE=InnoDB;
@@ -19,6 +16,7 @@ CREATE TABLE IF NOT EXISTS secrets (
   owner_session_code CHAR(16) NOT NULL,
   original_name VARCHAR(255) NOT NULL,
   stored_name VARCHAR(255) NOT NULL UNIQUE,
+  crypto_mode VARCHAR(32) NOT NULL DEFAULT 'client_rsa_aes_gcm',
   type ENUM('text') NOT NULL,
   mime_type VARCHAR(120) NOT NULL,
   size_bytes INT UNSIGNED NOT NULL,

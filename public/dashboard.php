@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../app/auth.php';
+require_once __DIR__ . '/../app/csrf.php';
 require_once __DIR__ . '/../app/secret_service.php';
 
 start_secure_session();

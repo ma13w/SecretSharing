@@ -15,8 +15,6 @@ services:
       APP_ENV: ${APP_ENV:-development}
       ALLOW_INSECURE_HTTP: ${ALLOW_INSECURE_HTTP:-false}
       TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-true}
-      APP_SECRET_KEY: ${APP_SECRET_KEY}
-      SESSION_SECRET_KEK: ${SESSION_SECRET_KEK}
     volumes:
       - ./:/var/www/html
     depends_on:

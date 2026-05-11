@@ -104,6 +104,12 @@ function format_session_code($code)
 function page_header($title)
 {
     $user = current_user();
+    $sessionCode = (string) ($user['session_code'] ?? '');
+    $csrfToken = function_exists('csrf_token') ? csrf_token() : '';
+    $stylePath = BASE_PATH . '/public/assets/style.css';
+    $scriptPath = BASE_PATH . '/public/assets/app.js';
+    $styleVersion = is_file($stylePath) ? (string) filemtime($stylePath) : '1';
+    $scriptVersion = is_file($scriptPath) ? (string) filemtime($scriptPath) : '1';
     ?>
 <!doctype html>
 <html lang="it">
@@ -111,10 +117,13 @@ function page_header($title)
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e($title) ?> - Secure Secret Sharing</title>
-    <link rel="stylesheet" href="assets/style.css">
-    <script src="assets/app.js" defer></script>
+    <?php if ($csrfToken !== ''): ?>
+        <meta name="csrf-token" content="<?= e($csrfToken) ?>">
+    <?php endif; ?>
+    <link rel="stylesheet" href="assets/style.css?v=<?= e($styleVersion) ?>">
+    <script src="assets/app.js?v=<?= e($scriptVersion) ?>" defer></script>
 </head>
-<body>
+<body data-session-code="<?= e($sessionCode) ?>">
 <header class="topbar">
     <a class="brand" href="index.php">Secure Secret Sharing</a>
     <nav>

@@ -37,19 +37,14 @@ if (!is_secret_available($secret)) {
 }
 
 try {
-    $recipientCryptoSecret = (string) ($_SESSION['session_crypto_secret'] ?? '');
-    if ($recipientCryptoSecret === '') {
-        throw new Exception('Sessione non valida: segreto crittografico assente.');
-    }
-
-    $plaintext = decrypt_secret_payload_for_recipient($secret, $recipient, $recipientCryptoSecret);
+    $payload = load_client_encrypted_secret_payload_for_recipient($secret, $recipient);
     mark_secret_download_opened($secretId, (int) $recipient['id']);
 
-    header('Content-Type: text/plain; charset=utf-8');
+    header('Content-Type: application/json; charset=utf-8');
     header('X-Content-Type-Options: nosniff');
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     header('Pragma: no-cache');
-    echo $plaintext;
+    echo json_encode($payload, JSON_UNESCAPED_SLASHES);
     exit;
 } catch (Exception $exception) {
     flash('error', 'Download non riuscito: ' . $exception->getMessage());

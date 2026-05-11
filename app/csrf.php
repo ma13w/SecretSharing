@@ -9,6 +9,11 @@ function generate_csrf_token()
     return $_SESSION['csrf_token'];
 }
 
+function csrf_token()
+{
+    return generate_csrf_token();
+}
+
 function verify_csrf_token($token)
 {
     return is_string($token)

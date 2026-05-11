@@ -122,7 +122,7 @@ function start_secure_session()
     }
 
     ensure_current_session_code();
-    touch_session_code((string) $_SESSION['session_code'], (string) $_SESSION['session_crypto_secret']);
+    touch_session_code((string) $_SESSION['session_code']);
     run_expired_secret_cleanup_once();
 }
 
@@ -131,7 +131,6 @@ function ensure_current_session_code()
     if (
         !empty($_SESSION['session_code'])
         && is_valid_session_code((string) $_SESSION['session_code'])
-        && !empty($_SESSION['session_crypto_secret'])
         && is_session_code_active((string) $_SESSION['session_code'])
     ) {
         return;
@@ -147,7 +146,6 @@ function ensure_current_session_code()
         if (!session_code_exists($code)) {
             session_regenerate_id(true);
             $_SESSION['session_code'] = $code;
-            $_SESSION['session_crypto_secret'] = base64_encode(random_bytes(32));
             $_SESSION['session_code_issued_at'] = time();
             $_SESSION['fingerprint'] = current_session_fingerprint();
             return;

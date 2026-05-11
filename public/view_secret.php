@@ -18,13 +18,15 @@ if (!$secret) {
 
 $recipientRow = find_secret_recipient_relation($secretId, (string) $user['session_code']);
 $isOwner = (string) $secret['owner_session_code'] === (string) $user['session_code'];
+$isRecipient = (bool) $recipientRow;
 
-if (!$recipientRow && !$isOwner) {
+if (!$isRecipient && !$isOwner) {
     flash('error', 'Non sei autorizzato a visualizzare questo secret.');
     redirect('dashboard.php');
 }
 
 $recipients = $isOwner ? find_secret_recipients_details($secretId) : [];
+$showDecryptPanel = $isRecipient && is_secret_available($secret);
 
 page_header('Dettaglio secret');
 ?>
@@ -34,13 +36,6 @@ page_header('Dettaglio secret');
         <h1><?= e($secret['original_name']) ?></h1>
     </div>
     <div class="actions">
-        <?php if (is_secret_available($secret)): ?>
-            <form method="post" action="download.php" class="inline-form">
-                <?= csrf_field() ?>
-                <input type="hidden" name="id" value="<?= (int) $secret['id'] ?>">
-                <button class="button primary" type="submit">Visualizza testo</button>
-            </form>
-        <?php endif; ?>
         <?php if ($isOwner && (int) $secret['is_revoked'] === 0): ?>
             <form method="post" action="delete_secret.php" class="inline-form">
                 <?= csrf_field() ?>
@@ -65,10 +60,23 @@ page_header('Dettaglio secret');
         </dl>
     </article>
     <article class="card">
-        <h2>Integrita</h2>
+        <h2>Cifratura</h2>
         <p class="hash"><?= e($secret['sha256_hash']) ?></p>
+        <p class="muted">Modalita: <?= e($secret['crypto_mode']) ?></p>
     </article>
 </section>
+
+<?php if ($showDecryptPanel): ?>
+<section class="panel" data-e2e-view data-secret-id="<?= (int) $secret['id'] ?>">
+    <h2>Decifra nel browser</h2>
+    <input type="hidden" value="<?= e(csrf_token()) ?>" data-csrf-token>
+    <div class="actions">
+        <button class="button primary" type="button" data-decrypt-secret>Visualizza testo</button>
+    </div>
+    <p class="muted" data-e2e-status>Il server inviera solo il payload cifrato e la tua chiave AES cifrata.</p>
+    <pre class="secret-output" data-secret-output hidden></pre>
+</section>
+<?php endif; ?>
 
 <?php if ($isOwner): ?>
 <section class="panel">
