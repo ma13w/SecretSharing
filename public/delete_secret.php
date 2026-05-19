@@ -18,7 +18,7 @@ if (!verify_csrf_token($_POST['csrf_token'] ?? null)) {
 
 $user = current_user();
 $secretId = max(0, (int) ($_POST['id'] ?? 0));
-$secret = find_secret_owner_by_id($secretId);
+$secret = find_secret_by_id($secretId);
 
 if (!$secret) {
     flash('error', 'Secret non trovato.');

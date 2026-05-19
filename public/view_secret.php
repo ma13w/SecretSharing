@@ -10,7 +10,7 @@ require_login();
 $user = current_user();
 $secretId = max(0, (int) ($_GET['id'] ?? 0));
 
-$secret = find_secret_with_owner_by_id($secretId);
+$secret = find_secret_by_id($secretId);
 if (!$secret) {
     flash('error', 'Secret non trovato.');
     redirect('dashboard.php');

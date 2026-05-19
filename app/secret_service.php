@@ -201,25 +201,9 @@ function fetch_received_secrets_for_code($sessionCode)
     return $stmt->fetchAll();
 }
 
-function find_secret_with_owner_by_id($secretId)
-{
-    $stmt = db()->prepare('SELECT s.* FROM secrets s WHERE s.id = :id');
-    $stmt->execute(['id' => (int) $secretId]);
-
-    return $stmt->fetch() ?: null;
-}
-
 function find_secret_by_id($secretId)
 {
     $stmt = db()->prepare('SELECT * FROM secrets WHERE id = :id');
-    $stmt->execute(['id' => (int) $secretId]);
-
-    return $stmt->fetch() ?: null;
-}
-
-function find_secret_owner_by_id($secretId)
-{
-    $stmt = db()->prepare('SELECT id, owner_session_code FROM secrets WHERE id = :id');
     $stmt->execute(['id' => (int) $secretId]);
 
     return $stmt->fetch() ?: null;

@@ -4,14 +4,9 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/secret_service.php';
 
-function is_production_environment()
-{
-    return APP_ENV === 'production';
-}
-
 function should_allow_insecure_http()
 {
-    return !is_production_environment() && ALLOW_INSECURE_HTTP;
+    return APP_ENV !== 'production' && ALLOW_INSECURE_HTTP;
 }
 
 function is_https_request()
@@ -66,20 +61,6 @@ function session_cookie_should_be_secure()
     return !should_allow_insecure_http();
 }
 
-function current_session_fingerprint()
-{
-    $userAgent = trim((string) ($_SERVER['HTTP_USER_AGENT'] ?? 'unknown-browser'));
-    $normalizedUserAgent = strtolower(preg_replace('/\s+/', ' ', $userAgent) ?? 'unknown-browser');
-
-    return hash('sha256', $normalizedUserAgent);
-}
-
-function handle_invalid_session_fingerprint()
-{
-    logout_user();
-    redirect('index.php');
-}
-
 function start_secure_session()
 {
     if (session_status() === PHP_SESSION_ACTIVE) {
@@ -114,13 +95,6 @@ function start_secure_session()
         $_SESSION['session_initialized'] = true;
     }
 
-    $currentFingerprint = current_session_fingerprint();
-    if (empty($_SESSION['fingerprint'])) {
-        $_SESSION['fingerprint'] = $currentFingerprint;
-    } elseif (!hash_equals((string) $_SESSION['fingerprint'], $currentFingerprint)) {
-        handle_invalid_session_fingerprint();
-    }
-
     ensure_current_session_code();
     touch_session_code((string) $_SESSION['session_code']);
     run_expired_secret_cleanup_once();
@@ -146,8 +120,6 @@ function ensure_current_session_code()
         if (!session_code_exists($code)) {
             session_regenerate_id(true);
             $_SESSION['session_code'] = $code;
-            $_SESSION['session_code_issued_at'] = time();
-            $_SESSION['fingerprint'] = current_session_fingerprint();
             return;
         }
     }
